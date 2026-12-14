@@ -793,7 +793,20 @@ if (!ALBUM) {
   sArea.addEventListener("mouseout", () => { sHover.style.width = 0; seekTime.style.display = "none"; });
   sArea.addEventListener("click", () => { if (ready) player.seekTo(seekLoc, true); });
 
-  const s = document.createElement("script"); s.src = "https://www.youtube.com/iframe_api"; document.head.appendChild(s);
+  // If the YouTube controls can't connect (some embeds block them), fall back to YouTube's own
+  // player in the screen: one tap on it starts the album with sound.
+  function nativeMode() {
+    if (ready) return;
+    const src = ALBUM.list ? `https://www.youtube.com/embed/videoseries?list=${ALBUM.list}` : `https://www.youtube.com/embed/${ALBUM.video}`;
+    const el = document.getElementById("yt"); if (!el) return;
+    const f = document.createElement("iframe"); f.id = "yt"; f.src = src + (src.includes("?") ? "&" : "?") + "playsinline=1&rel=0";
+    f.allow = "autoplay; encrypted-media; picture-in-picture"; el.replaceWith(f);
+    tapMode = true; document.body.classList.add("needtap"); playerTrack.classList.add("active");
+    $("track-name").textContent = "\u25B6 Tap the video screen to play";
+    $("play-pause-button").onclick = () => { playerTrack.classList.add("active"); };
+  }
+  setTimeout(nativeMode, 5000);
+  const s = document.createElement("script"); s.src = "https://www.youtube.com/iframe_api"; s.onerror = nativeMode; document.head.appendChild(s);
 })();
 
 </script>
