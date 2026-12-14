@@ -16,7 +16,7 @@ html, body { margin: 0; height: 100%; overflow: hidden; background-color: var(--
   filter: blur(40px); -webkit-filter: blur(40px); z-index: 1; }
 #player-bg-layer { position: fixed; inset: 0; background-color: #fff; opacity: .5; z-index: 2; }
 
-#player-container { position: absolute; top: 50%; right: 0; left: 0; width: 430px; max-width: calc(100% - 20px); height: 100px; margin: -4px auto 0; }
+#player-container { position: absolute; top: 50%; right: 0; left: 0; width: 430px; max-width: calc(100% - 20px); height: 100px; margin: -24px auto 0; }
 #player { position: relative; height: 100%; z-index: 3; }
 
 #player-track { position: absolute; top: 0; right: 15px; left: 15px; padding: 13px 104px 10px 184px; background-color: var(--panel);
@@ -75,6 +75,10 @@ html, body { margin: 0; height: 100%; overflow: hidden; background-color: var(--
 #index { position: relative; z-index: 5; max-width: 640px; margin: 30px auto; padding: 0 20px; font-size: 14px; color: #222; overflow: auto; }
 #index h1 { font-size: 22px; } #index li { margin: 6px 0; } #index code { color: #888; font-size: 12px; }
 body:has(#index) { overflow: auto; background: #f6f3ee; }
+#label { position: absolute; left: 0; right: 0; top: 114px; text-align: center; z-index: 3; pointer-events: none; }
+#label span { display: inline-block; max-width: 100%; box-sizing: border-box; padding: 4px 12px; border-radius: 20px; background: var(--panel);
+  color: var(--title); font-size: 13px; font-weight: 600; letter-spacing: .01em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  box-shadow: 0 4px 14px rgba(0,0,0,.12); }
 </style>
 </head>
 <body>
@@ -706,7 +710,10 @@ if (!ALBUM) {
   }
   $("album-name").textContent = ALBUM.title;
   $("track-name").textContent = ALBUM.artist;
-  const artistLine = ALBUM.artist;
+  // always-visible label: Artist | Album
+  const lab = document.createElement("div"); lab.id = "label";
+  const span = document.createElement("span"); span.textContent = ALBUM.artist.split(" · ")[0] + " | " + ALBUM.title;
+  lab.appendChild(span); $("player-container").appendChild(lab);
   if (!ALBUM.list) { $("play-previous").title = `Back ${SKIP}s`; $("play-next").title = `Forward ${SKIP}s`; }
 
   const fmt = s => { s = Math.max(0, Math.floor(s || 0)); const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), x = String(s % 60).padStart(2, "0");
