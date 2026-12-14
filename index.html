@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Listening Room</title>
+<title>Digi-Music Library</title>
 <style>
 /* colours are set per album from its cover art (see JS) */
 :root { --panel:#ffdb58; --content:#ffdb85; --track:#ffdb85; --accent:#fd6d94; --title:#54576f; --sub:#acaebd; --icon:#d6dee7; --shadow:#656565; }
@@ -722,9 +722,10 @@ if (!ALBUM) {
 
   window.onYouTubeIframeAPIReady = function () {
     const vars = { controls: 0, modestbranding: 1, rel: 0, playsinline: 1, iv_load_policy: 3, disablekb: 1 };
-    if (ALBUM.list) { vars.listType = "playlist"; vars.list = ALBUM.list; }
+    if (ALBUM.list) vars.list = ALBUM.list;
+    const first = ALBUM.video || ((ALBUM.art && ALBUM.art.url.match(/\/vi\/([^/]+)\//)) || [])[1];
     player = new YT.Player("yt", {
-      videoId: ALBUM.list ? undefined : ALBUM.video, playerVars: vars,
+      videoId: first, playerVars: vars,
       events: {
         onReady: () => { ready = true; player.setVolume(85); },
         onStateChange: e => {
