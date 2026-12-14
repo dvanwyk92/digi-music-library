@@ -1,0 +1,769 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Listening Room</title>
+<style>
+/* colours are set per album from its cover art (see JS) */
+:root { --panel:#ffdb58; --content:#ffdb85; --track:#ffdb85; --accent:#fd6d94; --title:#54576f; --sub:#acaebd; --icon:#d6dee7; --shadow:#656565; }
+* { font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Oxygen, Ubuntu, Cantarell, "Open Sans", "Helvetica Neue", sans-serif;
+    -webkit-user-select: none; user-select: none; -webkit-tap-highlight-color: transparent; box-sizing: content-box; }
+*:focus { outline: none; }
+html, body { margin: 0; height: 100%; overflow: hidden; background-color: var(--panel); }
+
+#player-bg-artwork { position: fixed; inset: -30px; background-repeat: no-repeat; background-size: cover; background-position: 50%;
+  filter: blur(40px); -webkit-filter: blur(40px); z-index: 1; }
+#player-bg-layer { position: fixed; inset: 0; background-color: #fff; opacity: .5; z-index: 2; }
+
+#player-container { position: absolute; top: 50%; right: 0; left: 0; width: 430px; max-width: calc(100% - 20px); height: 100px; margin: -4px auto 0; }
+#player { position: relative; height: 100%; z-index: 3; }
+
+#player-track { position: absolute; top: 0; right: 15px; left: 15px; padding: 13px 104px 10px 184px; background-color: var(--panel);
+  border-radius: 15px 15px 0 0; transition: .3s ease top; z-index: 1; }
+#player-track.active { top: -92px; }
+#album-name { color: var(--title); font-size: 17px; font-weight: bold; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#track-name { color: var(--sub); font-size: 13px; margin: 2px 0 13px 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#track-time { height: 12px; margin-bottom: 3px; overflow: hidden; }
+#current-time { float: left; } #track-length { float: right; }
+#current-time, #track-length { color: transparent; font-size: 11px; background-color: var(--content); border-radius: 10px; transition: .3s ease all; }
+#track-time.active #current-time, #track-time.active #track-length { color: var(--sub); background-color: transparent; }
+
+#seek-bar-container, #seek-bar { position: relative; height: 4px; border-radius: 4px; }
+#seek-bar-container { background-color: var(--track); cursor: pointer; }
+#seek-time { position: absolute; top: -29px; color: #fff; font-size: 12px; white-space: pre; padding: 5px 6px; border-radius: 4px; display: none; }
+#s-hover { position: absolute; top: 0; bottom: 0; left: 0; opacity: .2; z-index: 2; }
+#seek-time, #s-hover { background-color: #3b3d50; }
+#seek-bar { position: absolute; top: 0; bottom: 0; left: 0; width: 0; background-color: var(--accent); transition: .2s ease width; z-index: 1; }
+
+#player-content { position: relative; height: 100%; background-color: var(--content); box-shadow: 0 30px 80px var(--shadow); border-radius: 15px; z-index: 2; }
+
+#album-art { position: absolute; top: -40px; width: 115px; height: 115px; margin-left: 40px; transition: .3s ease all;
+  box-shadow: 0 0 0 10px #fff; border-radius: 50%; overflow: hidden; background: #000; }
+#album-art.active { top: -60px; box-shadow: 0 0 0 4px #fff7f7, 0 30px 50px -15px #afb7c1; }
+#album-art:before { content: ""; position: absolute; top: 50%; right: 0; left: 0; width: 20px; height: 20px; margin: -10px auto 0 auto;
+  background-color: #d6dee7; border-radius: 50%; box-shadow: inset 0 0 0 2px #fff; z-index: 3; }
+/* album cover in the spinning disc */
+#art { position: absolute; inset: 0; background-repeat: no-repeat; }
+#album-art.active #art { animation: rotateAlbumArt 4s linear infinite; }
+@keyframes rotateAlbumArt { from { transform: rotateZ(0); } to { transform: rotateZ(360deg); } }
+#album-art.buffering #art { filter: blur(2px); opacity: .8; }
+/* small YouTube screen (the music streams from this player) */
+#screen { position: absolute; top: 14px; right: 16px; width: 76px; height: 43px; border-radius: 6px; overflow: hidden; background: #000;
+  box-shadow: 0 0 0 2px #fff; pointer-events: none; }
+#screen iframe, #yt { width: 100%; height: 100%; border: 0; display: block; }
+#buffer-box { position: absolute; top: 50%; right: 0; left: 0; height: 13px; color: #1f1f1f; font-size: 13px; font-family: Helvetica;
+  text-align: center; font-weight: bold; line-height: 1; padding: 6px; margin: -12px auto 0 auto; background-color: rgba(255,255,255,.6);
+  opacity: 0; z-index: 4; transition: .1s linear all; }
+#album-art.buffering #buffer-box { opacity: 1; }
+
+#player-controls { width: 250px; height: 100%; margin: 0 5px 0 141px; float: right; overflow: hidden; }
+.control { width: 33.333%; float: left; padding: 12px 0; }
+.button { width: 26px; height: 26px; padding: 25px; background-color: #fff; border-radius: 6px; cursor: pointer; }
+.button svg { display: block; width: 26px; height: 26px; fill: var(--icon); }
+.button, .button svg { transition: .2s ease all; }
+.button:hover { background-color: var(--accent); }
+.button:hover svg { fill: #fff; }
+
+@media (max-width: 440px) {
+  #player-controls { width: auto; margin-left: 150px; float: none; display: flex; }
+  .control { width: auto; flex: 1; display: flex; justify-content: center; }
+  .button { padding: 18px; }
+  #player-track { padding-left: 150px; padding-right: 100px; }
+}
+
+#index { position: relative; z-index: 5; max-width: 640px; margin: 30px auto; padding: 0 20px; font-size: 14px; color: #222; overflow: auto; }
+#index h1 { font-size: 22px; } #index li { margin: 6px 0; } #index code { color: #888; font-size: 12px; }
+body:has(#index) { overflow: auto; background: #f6f3ee; }
+</style>
+</head>
+<body>
+<div id="player-bg-artwork"></div>
+<div id="player-bg-layer"></div>
+<div id="player-container">
+  <div id="player">
+    <div id="player-track">
+      <div id="screen" title="Playing from YouTube"><div id="yt"></div></div>
+      <div id="album-name"></div>
+      <div id="track-name"></div>
+      <div id="track-time"><div id="current-time"></div><div id="track-length"></div></div>
+      <div id="seek-bar-container"><div id="seek-time"></div><div id="s-hover"></div><div id="seek-bar"></div></div>
+    </div>
+    <div id="player-content">
+      <div id="album-art">
+        <div id="art"></div>
+        <div id="buffer-box">Buffering ...</div>
+      </div>
+      <div id="player-controls">
+        <div class="control"><div class="button" id="play-previous" title="Previous"><svg viewBox="0 0 24 24"><path d="M11 18V6l-8.5 6zm.5-6 8.5 6V6z"/></svg></div></div>
+        <div class="control"><div class="button" id="play-pause-button" title="Play"><svg viewBox="0 0 24 24" id="pp"><path d="M8 5v14l11-7z"/></svg></div></div>
+        <div class="control"><div class="button" id="play-next" title="Next"><svg viewBox="0 0 24 24"><path d="M4 18l8.5-6L4 6zm9-12v12l8.5-6z"/></svg></div></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+// ---- Album settings (edit these for each album) ----
+const ALBUMS = {
+ "small-talk": {
+  "title": "small TALK",
+  "artist": "eureka! · 1999",
+  "video": "xad2ATNA8YA",
+  "list": null,
+  "art": {
+   "url": "https://i.ytimg.com/vi/xad2ATNA8YA/maxresdefault.jpg",
+   "size": "204.6px 115.1px",
+   "pos": "-44.8px -0.1px"
+  },
+  "theme": {
+   "content": "#62da67",
+   "panel": "#94e697",
+   "track": "#4dcb53",
+   "accent": "#dc330a",
+   "title": "#174519",
+   "sub": "#2d7630",
+   "icon": "#53c658",
+   "shadow": "#367d39"
+  }
+ },
+ "tennis-girl": {
+  "title": "Tennis Girl",
+  "artist": "eureka! · 1999",
+  "video": "pVixw9XeOhU",
+  "list": null,
+  "art": {
+   "url": "https://i.ytimg.com/vi/pVixw9XeOhU/hqdefault.jpg",
+   "size": "204.4px 153.3px",
+   "pos": "-44.7px -19.2px"
+  },
+  "theme": {
+   "content": "#d6dd5f",
+   "panel": "#e6eb8e",
+   "track": "#c4cb4d",
+   "accent": "#878f04",
+   "title": "#424517",
+   "sub": "#72762d",
+   "icon": "#bfc653",
+   "shadow": "#797d36"
+  }
+ },
+ "samantha": {
+  "title": "Samantha",
+  "artist": "Toro y Moi · 2015",
+  "video": null,
+  "list": "PLWxLnLdCa1nmTQ8AtawsF-aaSTKUWwe1z",
+  "art": {
+   "url": "https://i.ytimg.com/vi/yjyXm6WyNEc/maxresdefault.jpg",
+   "size": "204.4px 115.0px",
+   "pos": "-44.7px 0.0px"
+  },
+  "theme": {
+   "content": "#9fdd5f",
+   "panel": "#bdeb8f",
+   "track": "#8dcb4d",
+   "accent": "#d76114",
+   "title": "#2e4517",
+   "sub": "#52762d",
+   "icon": "#8dc653",
+   "shadow": "#5a7d36"
+  }
+ },
+ "atmospheric-healing": {
+  "title": "Atmospheric Healing",
+  "artist": "Dream Dolphin · 1996",
+  "video": "ofYHTDg_Tcs",
+  "list": null,
+  "art": {
+   "url": "https://i.ytimg.com/vi/ofYHTDg_Tcs/maxresdefault.jpg",
+   "size": "204.6px 115.1px",
+   "pos": "-44.8px -0.1px"
+  },
+  "theme": {
+   "content": "#7dc09a",
+   "panel": "#a6d4ba",
+   "track": "#65b487",
+   "accent": "#1e7644",
+   "title": "#1e3e2c",
+   "sub": "#356e4e",
+   "icon": "#65b487",
+   "shadow": "#3a7855"
+  }
+ },
+ "sci-fi-fi": {
+  "title": "Sci-Fi-Fi",
+  "artist": "eureka! · 2000",
+  "video": "z_jwvbnetbU",
+  "list": null,
+  "art": {
+   "url": "https://i.ytimg.com/vi/z_jwvbnetbU/maxresdefault.jpg",
+   "size": "204.6px 115.1px",
+   "pos": "-44.8px -0.1px"
+  },
+  "theme": {
+   "content": "#9388b4",
+   "panel": "#b5aecc",
+   "track": "#7f72a6",
+   "accent": "#4d2caf",
+   "title": "#292338",
+   "sub": "#483f64",
+   "icon": "#7f72a6",
+   "shadow": "#4f456e"
+  }
+ },
+ "love-eating-alien": {
+  "title": "Love Eating Alien",
+  "artist": "Dream Dolphin · 1996",
+  "video": "LMJrMRxSfNs",
+  "list": null,
+  "art": {
+   "url": "https://i.ytimg.com/vi/LMJrMRxSfNs/maxresdefault.jpg",
+   "size": "204.6px 115.1px",
+   "pos": "-44.8px -0.1px"
+  },
+  "theme": {
+   "content": "#78b0c4",
+   "panel": "#a3c9d7",
+   "track": "#60a2b9",
+   "accent": "#545307",
+   "title": "#1c3640",
+   "sub": "#326171",
+   "icon": "#60a2b9",
+   "shadow": "#366a7c"
+  }
+ },
+ "desktop-caffeine": {
+  "title": "Desktop Caffeine",
+  "artist": "Snoweffect · 2001",
+  "video": "W3_jpW9hyn4",
+  "list": null,
+  "art": {
+   "url": "https://i.ytimg.com/vi/W3_jpW9hyn4/maxresdefault.jpg",
+   "size": "204.4px 115.0px",
+   "pos": "-44.7px 0.0px"
+  },
+  "theme": {
+   "content": "#7ba4c1",
+   "panel": "#a4c1d5",
+   "track": "#6294b6",
+   "accent": "#256592",
+   "title": "#1d313f",
+   "sub": "#34576f",
+   "icon": "#6294b6",
+   "shadow": "#395f7a"
+  }
+ },
+ "small-circle-of-friends": {
+  "title": "Small Circle Of Friends",
+  "artist": "The Maxwell Implosion · 2002",
+  "video": "HvjxaHk29Bo",
+  "list": null,
+  "art": {
+   "url": "https://i.ytimg.com/vi/HvjxaHk29Bo/maxresdefault.jpg",
+   "size": "204.4px 115.0px",
+   "pos": "-44.6px 0.0px"
+  },
+  "theme": {
+   "content": "#8080bc",
+   "panel": "#a8a8d1",
+   "track": "#6969af",
+   "accent": "#2c2caf",
+   "title": "#20203c",
+   "sub": "#39396b",
+   "icon": "#6969af",
+   "shadow": "#3e3e75"
+  }
+ },
+ "roomic-cube": {
+  "title": "Roomic Cube",
+  "artist": "Takako Minekawa",
+  "video": "PIuhKg692Fw",
+  "list": null,
+  "art": {
+   "url": "https://i.ytimg.com/vi/PIuhKg692Fw/hqdefault.jpg",
+   "size": "204.4px 153.3px",
+   "pos": "-44.7px -19.2px"
+  },
+  "theme": {
+   "content": "#bab182",
+   "panel": "#d0caa9",
+   "track": "#aea26b",
+   "accent": "#76681e",
+   "title": "#3b3721",
+   "sub": "#69613a",
+   "icon": "#aea26b",
+   "shadow": "#736b3f"
+  }
+ },
+ "re-sort": {
+  "title": "Re.sort",
+  "artist": "sora · 2003",
+  "video": "i87AYSywcVA",
+  "list": null,
+  "art": {
+   "url": "https://i.ytimg.com/vi/i87AYSywcVA/maxresdefault.jpg",
+   "size": "204.6px 115.1px",
+   "pos": "-44.8px -0.1px"
+  },
+  "theme": {
+   "content": "#9ab488",
+   "panel": "#baccae",
+   "track": "#88a672",
+   "accent": "#106493",
+   "title": "#2c3824",
+   "sub": "#4e643f",
+   "icon": "#88a672",
+   "shadow": "#566d45"
+  }
+ },
+ "danzindan-pojidon": {
+  "title": "Danzindan-Pojidon",
+  "artist": "Inoyamaland · 1983",
+  "video": "c7qGEMsG1Jk",
+  "list": null,
+  "art": {
+   "url": "https://i.ytimg.com/vi/c7qGEMsG1Jk/maxresdefault.jpg",
+   "size": "204.6px 115.1px",
+   "pos": "-44.8px -0.1px"
+  },
+  "theme": {
+   "content": "#5fddb9",
+   "panel": "#8eebd0",
+   "track": "#4dcba7",
+   "accent": "#058e67",
+   "title": "#174538",
+   "sub": "#2d7661",
+   "icon": "#53c6a5",
+   "shadow": "#367d68"
+  }
+ },
+ "ex-tras": {
+  "title": "ex.tras",
+  "artist": "sora",
+  "video": "E4_NybdM-Bo",
+  "list": null,
+  "art": {
+   "url": "https://i.ytimg.com/vi/E4_NybdM-Bo/maxresdefault.jpg",
+   "size": "204.4px 115.0px",
+   "pos": "-44.8px 0.0px"
+  },
+  "theme": {
+   "content": "#a288b5",
+   "panel": "#bfadcc",
+   "track": "#9072a7",
+   "accent": "#642592",
+   "title": "#302339",
+   "sub": "#553f65",
+   "icon": "#9072a7",
+   "shadow": "#5c456e"
+  }
+ },
+ "samantha-full-mixtape": {
+  "title": "Samantha (Full Mixtape)",
+  "artist": "Toro Y Moi",
+  "video": "BLL18252cJU",
+  "list": null,
+  "art": {
+   "url": "https://i.ytimg.com/vi/BLL18252cJU/maxresdefault.jpg",
+   "size": "204.4px 115.0px",
+   "pos": "-44.7px 0.0px"
+  },
+  "theme": {
+   "content": "#6c5fdd",
+   "panel": "#988eeb",
+   "track": "#5a4dcb",
+   "accent": "#1a08af",
+   "title": "#1c1745",
+   "sub": "#342d76",
+   "icon": "#5f53c6",
+   "shadow": "#3d367d"
+  }
+ },
+ "kedaco-sounds": {
+  "title": "KEDACO SOUNDS",
+  "artist": "Little Tempo · 2001",
+  "video": null,
+  "list": "OLAK5uy_m5oJnPPE2govwBvGybuXpE0NJqWdGr9IU",
+  "art": {
+   "url": "https://i.ytimg.com/vi/EuI6LsZS1dk/hqdefault.jpg",
+   "size": "204.4px 153.3px",
+   "pos": "-44.7px -19.2px"
+  },
+  "theme": {
+   "content": "#5fd9dd",
+   "panel": "#8ee8eb",
+   "track": "#4dc8cb",
+   "accent": "#7a7e20",
+   "title": "#174345",
+   "sub": "#2d7476",
+   "icon": "#53c2c6",
+   "shadow": "#367b7d"
+  }
+ },
+ "primetime-original-soundtrack": {
+  "title": "Primetime (Original Soundtrack)",
+  "artist": "Various Artists",
+  "video": null,
+  "list": "OLAK5uy_mBDCo1UueIZROFn4Z63zL-HLct4_maCvE",
+  "art": {
+   "url": "https://i.ytimg.com/vi/Y6aKa2ds70o/maxresdefault.jpg",
+   "size": "204.4px 115.0px",
+   "pos": "-44.7px 0.0px"
+  },
+  "theme": {
+   "content": "#6e94cf",
+   "panel": "#9cb6de",
+   "track": "#5381c6",
+   "accent": "#0c4b53",
+   "title": "#172945",
+   "sub": "#2d4a76",
+   "icon": "#5381c6",
+   "shadow": "#36527d"
+  }
+ },
+ "makesnd-cassette": {
+  "title": "makesnd cassette",
+  "artist": "SND",
+  "video": "cjHwBFM-6MY",
+  "list": null,
+  "art": {
+   "url": "https://i.ytimg.com/vi/cjHwBFM-6MY/maxresdefault.jpg",
+   "size": "204.4px 115.0px",
+   "pos": "-44.7px 0.0px"
+  },
+  "theme": {
+   "content": "#9a9da2",
+   "panel": "#babcbf",
+   "track": "#888b91",
+   "accent": "#a80017",
+   "title": "#2c2d30",
+   "sub": "#4e5155",
+   "icon": "#9aa0a6",
+   "shadow": "#56585d"
+  }
+ },
+ "ripple": {
+  "title": "Ripple",
+  "artist": "Fonica · 2003",
+  "video": "vNjK12fkmaQ",
+  "list": null,
+  "art": {
+   "url": "https://i.ytimg.com/vi/vNjK12fkmaQ/maxresdefault.jpg",
+   "size": "204.6px 115.1px",
+   "pos": "-44.8px -0.1px"
+  },
+  "theme": {
+   "content": "#ddd15f",
+   "panel": "#ebe28e",
+   "track": "#cbbf4d",
+   "accent": "#d65c96",
+   "title": "#454017",
+   "sub": "#766f2d",
+   "icon": "#c6bb53",
+   "shadow": "#7d7636"
+  }
+ },
+ "summer-breeze": {
+  "title": "Summer Breeze",
+  "artist": "Coconut Crew · 1985",
+  "video": "_Ly00BGug1c",
+  "list": null,
+  "art": {
+   "url": "https://i.ytimg.com/vi/_Ly00BGug1c/maxresdefault.jpg",
+   "size": "204.4px 115.0px",
+   "pos": "-44.7px 0.0px"
+  },
+  "theme": {
+   "content": "#c478b3",
+   "panel": "#d7a3cb",
+   "track": "#b95fa5",
+   "accent": "#34fee4",
+   "title": "#401c38",
+   "sub": "#713263",
+   "icon": "#b95fa5",
+   "shadow": "#7c366d"
+  }
+ },
+ "vision-of-estonia": {
+  "title": "Vision Of Estonia",
+  "artist": "Various Artists",
+  "video": null,
+  "list": "OLAK5uy_mcUK5HABqEEHL-pcoQFCDGvjSqT4f4VHc",
+  "art": {
+   "url": "https://i.ytimg.com/vi/7m-ANygVMpo/maxresdefault.jpg",
+   "size": "204.4px 115.0px",
+   "pos": "-44.7px 0.0px"
+  },
+  "theme": {
+   "content": "#b89584",
+   "panel": "#ceb6ab",
+   "track": "#ab816e",
+   "accent": "#924825",
+   "title": "#3a2a22",
+   "sub": "#674a3c",
+   "icon": "#ab816e",
+   "shadow": "#715142"
+  }
+ },
+ "let-s-take-it-back-knxwledge-remix": {
+  "title": "Let's Take It Back (Knxwledge Remix)",
+  "artist": "Knxwledge",
+  "video": "HIxr0-GIwyo",
+  "list": null,
+  "art": {
+   "url": "https://i.ytimg.com/vi/HIxr0-GIwyo/maxresdefault.jpg",
+   "size": "204.4px 115.0px",
+   "pos": "-44.7px 0.0px"
+  },
+  "theme": {
+   "content": "#ddc85f",
+   "panel": "#ebdb8e",
+   "track": "#cbb64d",
+   "accent": "#826e13",
+   "title": "#453d17",
+   "sub": "#766a2d",
+   "icon": "#c6b253",
+   "shadow": "#7d7136"
+  }
+ },
+ "simply-faboo": {
+  "title": "Simply Faboo",
+  "artist": "The Gentle People · 1999",
+  "video": "kNakdD9JsSo",
+  "list": null,
+  "art": {
+   "url": "https://i.ytimg.com/vi/kNakdD9JsSo/maxresdefault.jpg",
+   "size": "204.6px 115.1px",
+   "pos": "-44.8px -0.1px"
+  },
+  "theme": {
+   "content": "#ddb25f",
+   "panel": "#ebcb8e",
+   "track": "#cba04d",
+   "accent": "#1a70ac",
+   "title": "#453517",
+   "sub": "#765d2d",
+   "icon": "#c69e53",
+   "shadow": "#7d6436"
+  }
+ },
+ "soundtracks-for-living": {
+  "title": "Soundtracks for Living",
+  "artist": "The Gentle People",
+  "video": "7VN8OtzNwRE",
+  "list": null,
+  "art": {
+   "url": "https://i.ytimg.com/vi/7VN8OtzNwRE/maxresdefault.jpg",
+   "size": "204.6px 115.1px",
+   "pos": "-44.8px -0.1px"
+  },
+  "theme": {
+   "content": "#dd5fb2",
+   "panel": "#eb8ecc",
+   "track": "#cb4da0",
+   "accent": "#76390d",
+   "title": "#451735",
+   "sub": "#762d5d",
+   "icon": "#c6539f",
+   "shadow": "#7d3665"
+  }
+ },
+ "throwing-shapes": {
+  "title": "Throwing Shapes",
+  "artist": "Throwing Shapes · 2025",
+  "video": "IgId7O0IbqU",
+  "list": null,
+  "art": {
+   "url": "https://i.ytimg.com/vi/IgId7O0IbqU/maxresdefault.jpg",
+   "size": "204.6px 115.1px",
+   "pos": "-44.8px -0.1px"
+  },
+  "theme": {
+   "content": "#ddd45f",
+   "panel": "#ebe48e",
+   "track": "#cbc24d",
+   "accent": "#0c71f5",
+   "title": "#454217",
+   "sub": "#76712d",
+   "icon": "#c6bd53",
+   "shadow": "#7d7836"
+  }
+ },
+ "musiques-legeres-1976-1982": {
+  "title": "Musiques Légères (1976-1982)",
+  "artist": "Bruno Spoerri",
+  "video": "Vb5ZMzWWpJs",
+  "list": null,
+  "art": {
+   "url": "https://i.ytimg.com/vi/Vb5ZMzWWpJs/maxresdefault.jpg",
+   "size": "204.6px 115.1px",
+   "pos": "-44.8px -0.1px"
+  },
+  "theme": {
+   "content": "#84cc70",
+   "panel": "#abdc9d",
+   "track": "#6ec256",
+   "accent": "#6e6a01",
+   "title": "#224418",
+   "sub": "#3d762d",
+   "icon": "#6ec256",
+   "shadow": "#457d36"
+  }
+ },
+ "chevere": {
+  "title": "Chevere",
+  "artist": "Jorge Dalto · 1976",
+  "video": "lMLCZim4598",
+  "list": null,
+  "art": {
+   "url": "https://i.ytimg.com/vi/lMLCZim4598/maxresdefault.jpg",
+   "size": "204.6px 115.1px",
+   "pos": "-44.8px -0.1px"
+  },
+  "theme": {
+   "content": "#84a2b8",
+   "panel": "#abc0ce",
+   "track": "#6e91ab",
+   "accent": "#1e5076",
+   "title": "#22303a",
+   "sub": "#3c5567",
+   "icon": "#6e91ab",
+   "shadow": "#415d71"
+  }
+ },
+ "journey-to-the-shore": {
+  "title": "Journey To The Shore",
+  "artist": "Minority Band · 1980",
+  "video": "CSCTDBT8bv0",
+  "list": null,
+  "art": {
+   "url": "https://i.ytimg.com/vi/CSCTDBT8bv0/maxresdefault.jpg",
+   "size": "204.6px 115.1px",
+   "pos": "-44.8px -0.1px"
+  },
+  "theme": {
+   "content": "#b0a68d",
+   "panel": "#c9c2b1",
+   "track": "#a19678",
+   "accent": "#765d1e",
+   "title": "#363226",
+   "sub": "#605843",
+   "icon": "#a19678",
+   "shadow": "#696149"
+  }
+ },
+ "skysensor": {
+  "title": "SKYSENSOR",
+  "artist": "eureka! · 1999",
+  "video": "hSemi83sZOs",
+  "list": null,
+  "art": {
+   "url": "https://i.ytimg.com/vi/hSemi83sZOs/maxresdefault.jpg",
+   "size": "204.6px 115.1px",
+   "pos": "-44.8px -0.1px"
+  },
+  "theme": {
+   "content": "#5f93dd",
+   "panel": "#8eb5eb",
+   "track": "#4d81cb",
+   "accent": "#0c4fad",
+   "title": "#172a45",
+   "sub": "#2d4b76",
+   "icon": "#5382c6",
+   "shadow": "#36537d"
+  }
+ }
+};
+const _key = new URLSearchParams(location.search).get("album");
+const ALBUM = ALBUMS[_key] || null;
+if (!ALBUM) {
+  // No album chosen: show a simple index of links
+  document.body.innerHTML = '<div id="index"><h1>Listening Room</h1><p>Add <code>?album=</code> and one of these names to the link:</p><ul>' +
+    Object.keys(ALBUMS).map(k => `<li><a href="?album=${k}">${ALBUMS[k].artist} – ${ALBUMS[k].title}</a> <code>${k}</code></li>`).join("") + "</ul></div>";
+  throw new Error("no album");
+}
+// ------------------------------------------------------
+(function () {
+  // Optional: override via URL (?v=VIDEO_ID or ?list=PLAYLIST_ID&title=...&artist=...)
+  try {
+    const q = new URLSearchParams(location.search);
+    ["v", "list", "title", "artist"].forEach(k => { if (q.get(k)) ALBUM[k === "v" ? "video" : k] = q.get(k); });
+  } catch (_) {}
+
+  const $ = id => document.getElementById(id);
+  const playerTrack = $("player-track"), albumArt = $("album-art"), trackTime = $("track-time"),
+        sArea = $("seek-bar-container"), seekBar = $("seek-bar"), seekTime = $("seek-time"), sHover = $("s-hover"),
+        tProgress = $("current-time"), tTime = $("track-length"), pp = $("pp");
+  const PLAY = '<path d="M8 5v14l11-7z"/>', PAUSE = '<path d="M6 5h4v14H6zm8 0h4v14h-4z"/>';
+  const SKIP = 30; // seconds skipped by back/forward on single-video albums
+
+  // apply the album's colour theme and cover art
+  if (ALBUM.theme) Object.entries(ALBUM.theme).forEach(([k, v]) => document.documentElement.style.setProperty("--" + k, v));
+  if (ALBUM.art) {
+    const a = $("art");
+    a.style.backgroundImage = `url(${ALBUM.art.url})`; a.style.backgroundSize = ALBUM.art.size; a.style.backgroundPosition = ALBUM.art.pos;
+    $("player-bg-artwork").style.backgroundImage = `url(${ALBUM.art.url})`;
+  }
+  $("album-name").textContent = ALBUM.title;
+  $("track-name").textContent = ALBUM.artist;
+  const artistLine = ALBUM.artist;
+  if (!ALBUM.list) { $("play-previous").title = `Back ${SKIP}s`; $("play-next").title = `Forward ${SKIP}s`; }
+
+  const fmt = s => { s = Math.max(0, Math.floor(s || 0)); const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), x = String(s % 60).padStart(2, "0");
+    return h ? `${h}:${String(m).padStart(2, "0")}:${x}` : `${String(m).padStart(2, "0")}:${x}`; };
+
+  let player, ready = false, seekLoc = 0;
+
+  function setPlaying(on) {
+    playerTrack.classList.toggle("active", on);
+    albumArt.classList.toggle("active", on);
+    pp.innerHTML = on ? PAUSE : PLAY;
+  }
+
+  window.onYouTubeIframeAPIReady = function () {
+    const vars = { controls: 0, modestbranding: 1, rel: 0, playsinline: 1, iv_load_policy: 3, disablekb: 1 };
+    if (ALBUM.list) { vars.listType = "playlist"; vars.list = ALBUM.list; }
+    player = new YT.Player("yt", {
+      videoId: ALBUM.list ? undefined : ALBUM.video, playerVars: vars,
+      events: {
+        onReady: () => { ready = true; player.setVolume(85); },
+        onStateChange: e => {
+          const S = YT.PlayerState;
+          albumArt.classList.toggle("buffering", e.data === S.BUFFERING);
+          if (e.data === S.PLAYING) setPlaying(true);
+          if (e.data === S.PAUSED || e.data === S.ENDED) setPlaying(false);
+          if (ALBUM.list) { try { const d = player.getVideoData(); if (d && d.title) $("track-name").textContent = "♪ " + d.title; } catch (_) {} }
+        },
+        onError: e => { $("track-name").textContent = "This video can't play here (error " + e.data + ")"; }
+      }
+    });
+  };
+
+  (function tick() {
+    if (ready) {
+      const d = player.getDuration(), c = player.getCurrentTime();
+      if (d) { trackTime.classList.add("active"); tProgress.textContent = fmt(c); tTime.textContent = fmt(d); seekBar.style.width = (c / d * 100) + "%"; }
+    }
+    setTimeout(tick, 300);
+  })();
+
+  $("play-pause-button").onclick = () => { if (!ready) return; player.getPlayerState() === 1 ? player.pauseVideo() : player.playVideo(); };
+  $("play-previous").onclick = () => { if (!ready) return; ALBUM.list ? player.previousVideo() : player.seekTo(Math.max(0, player.getCurrentTime() - SKIP), true); };
+  $("play-next").onclick = () => { if (!ready) return; ALBUM.list ? player.nextVideo() : player.seekTo(player.getCurrentTime() + SKIP, true); };
+
+  sArea.addEventListener("mousemove", ev => {
+    if (!ready) return;
+    const r = sArea.getBoundingClientRect(), x = Math.min(Math.max(ev.clientX - r.left, 0), r.width);
+    seekLoc = player.getDuration() * (x / r.width);
+    sHover.style.width = x + "px";
+    seekTime.textContent = fmt(seekLoc); seekTime.style.left = x + "px"; seekTime.style.marginLeft = "-21px"; seekTime.style.display = "block";
+  });
+  sArea.addEventListener("mouseout", () => { sHover.style.width = 0; seekTime.style.display = "none"; });
+  sArea.addEventListener("click", () => { if (ready) player.seekTo(seekLoc, true); });
+
+  const s = document.createElement("script"); s.src = "https://www.youtube.com/iframe_api"; document.head.appendChild(s);
+})();
+
+</script>
+</body>
+</html>
